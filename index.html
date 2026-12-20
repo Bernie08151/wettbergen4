@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0c1118">
+<title>Abfahrten</title>
+<style>
+  :root{
+    --bg:#0c1118; --ink:#f4f6fa; --dim:#aab8c8; --yellow:#ffd24d; --rule:#2c3646;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{
+    width:100%; height:100%; background:var(--bg); color:var(--ink);
+    font-family:"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    overflow:hidden; overscroll-behavior:none;
+  }
+  /* Vier Ticker teilen sich die ganze Bildschirmhöhe (Hochformat-Handy) */
+  #app{
+    display:flex; flex-direction:column;
+    width:100%; height:100vh; height:100dvh;
+    padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  .ticker{
+    flex:1 1 0; min-height:0;
+    display:flex; flex-direction:column;
+    border-top:3px solid var(--c); background:var(--bg);
+  }
+  .t-head{
+    flex:0 0 auto; display:flex; align-items:baseline; gap:.55em;
+    padding:.32em .75em; background:var(--c); color:#fff; line-height:1.15;
+    font-size:clamp(1rem, 4.8vw, 1.6rem); white-space:nowrap; overflow:hidden;
+  }
+  .t-head.sm{font-size:clamp(.85rem, 4vw, 1.3rem);}
+  .t-head strong{font-weight:800; letter-spacing:.02em;}
+  .t-head small{font-size:.72em; font-weight:600; opacity:.92; overflow:hidden; text-overflow:ellipsis;}
+  .t-head .t-upd{margin-left:auto; font-size:.62em; font-weight:600; opacity:.8; flex:0 0 auto;}
+  .t-view{flex:1 1 0; min-height:0; display:flex; align-items:center; overflow:hidden; white-space:nowrap;}
+  .t-track{display:inline-flex; align-items:center; min-width:max-content; will-change:transform; backface-visibility:hidden;}
+  .t-track.msg{min-width:0; white-space:normal;}
+  .t-msg{padding:0 .9em; color:#c6d0dc; font-size:clamp(1.05rem, 4.6vw, 1.5rem); line-height:1.3;}
+
+  /* Abfahrtseintrag – Größe richtet sich nach Breite UND Höhe des Handys */
+  .dep{
+    --fs:clamp(1.35rem, min(7.6vw, 4.9dvh), 2.8rem);
+    display:inline-flex; align-items:center; gap:.45em;
+    padding:0 .8em; height:100%; font-size:var(--fs);
+    border-right:2px solid var(--rule);
+  }
+  .dep .line{
+    font-weight:800; color:#fff; background:var(--c); padding:.1em .4em; border-radius:.25em;
+    min-width:2.1em; text-align:center;
+  }
+  .dep .time{font-size:1.22em; font-weight:800; color:#fff; font-variant-numeric:tabular-nums;}
+  .dep .cd{display:inline-block; min-width:5.4em; font-weight:700; color:var(--yellow); font-variant-numeric:tabular-nums;}
+  .dep .stack{display:inline-flex; flex-direction:column; justify-content:center; line-height:1.05;}
+  .dep .tm .time{line-height:1.05;}
+  .dep .tm .cd{min-width:0; font-size:.62em; line-height:1.1;}
+  .dep .dest{font-size:.5em; font-weight:600; color:#b9c6d5; white-space:nowrap;}
+  .dep .delay{color:#ffb36b; font-weight:700; font-size:.85em;}
+  .dep .plat{color:#b9c6d5; font-size:.75em;}
+  .dep.cancelled .time,.dep.cancelled .cd{text-decoration:line-through; color:#ff7777;}
+  /* Trennung am Ende des Durchlaufs: danach beginnt wieder die nächste Abfahrt */
+  .sep{
+    display:inline-flex; align-items:center; gap:.5em; height:100%;
+    padding:0 .7em; font-size:clamp(1.35rem, min(7.6vw, 4.9dvh), 2.8rem);
+    border-left:.14em solid var(--yellow); border-right:.14em solid var(--yellow);
+    background:rgba(255,210,77,.08);
+  }
+  .sep b{
+    font-size:.5em; font-weight:800; letter-spacing:.06em; color:#111; background:var(--yellow);
+    padding:.35em .7em; border-radius:2em; white-space:nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <section class="ticker" id="t-wett" style="--c:#1565c0" aria-label="U-Bahn Linie 3 und 7 ab Wettbergen Richtung Hannover Hauptbahnhof">
+    <div class="t-head sm"><strong>Linie 3/7 Wettbergen &gt; HBF</strong><span class="t-upd"></span></div>
+    <div class="t-view"><div class="t-track"></div></div>
+  </section>
+  <section class="ticker" id="t-hbf-u" style="--c:#1e88e5" aria-label="U-Bahn Linie 3 und 7 ab Hannover Hauptbahnhof Richtung Wettbergen">
+    <div class="t-head sm"><strong>Linie 3/7 Hbf &gt; Wettbergen</strong><span class="t-upd"></span></div>
+    <div class="t-view"><div class="t-track"></div></div>
+  </section>
+  <section class="ticker" id="t-kroepcke-neu" style="--c:#1e88e5" aria-label="U-Bahn Linie 3 und 7 ab Hannover Kröpcke Richtung Wettbergen">
+    <div class="t-head sm"><strong>Linie 3/7 Kröpcke &gt; Wettbergen</strong><span class="t-upd"></span></div>
+    <div class="t-view"><div class="t-track"></div></div>
+  </section>
+  <section class="ticker" id="t-bus-wett" style="--c:#e0457b" aria-label="Buslinien ab Wettbergen">
+    <div class="t-head"><strong>Bus ab Wettbergen</strong><small>alle Buslinien</small><span class="t-upd"></span></div>
+    <div class="t-view"><div class="t-track"></div></div>
+  </section>
+</div>
+
+<script>
+/* =====================================================================
+   Gemeinsamer Ticker: nahtlos laufend (Position in Pixeln per
+   requestAnimationFrame), Countdown wird nur im Text aktualisiert.
+   ===================================================================== */
+const SPEED = 80;                       // Pixel pro Sekunde
+const tickers = [];
+
+function esc(v){ return String(v).replace(/[<>&"]/g, ''); }
+function hhmm(d){ return d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}); }
+
+function makeTicker(cfg){
+  const root = document.getElementById(cfg.id);
+  const t = {
+    cfg, items: [], offset: 0, halfW: 0, hold: false, sig: '', lastFetch: 0,
+    track: root.querySelector('.t-track'),
+    view: root.querySelector('.t-view'),
+    upd: root.querySelector('.t-upd')
+  };
+  const on = () => { t.hold = true; }, off = () => { t.hold = false; };
+  t.view.addEventListener('mouseenter', on);  t.view.addEventListener('mouseleave', off);
+  t.view.addEventListener('touchstart', on, {passive:true});
+  t.view.addEventListener('touchend', off);   t.view.addEventListener('touchcancel', off);
+  tickers.push(t);
+  return t;
+}
+
+function cdText(d, now){
+  if(d.cancelled) return 'ENTFÄLLT';
+  const m = Math.max(0, Math.round((d.when.getTime() - now) / 60000));
+  return m === 0 ? 'jetzt' : `in ${m} Min.`;
+}
+
+function showMessage(t, text){
+  t.sig = 'msg:' + text; t.halfW = 0; t.offset = 0;
+  t.track.classList.add('msg');
+  t.track.style.transform = 'none';
+  t.track.innerHTML = `<span class="t-msg">${esc(text)}</span>`;
+}
+
+function renderTicker(t){
+  const now = Date.now(), until = now + t.cfg.windowMin * 60000;
+  let vis = t.items.filter(d => d.when.getTime() >= now - 60000 && d.when.getTime() <= until);
+  if(t.cfg.maxItems) vis = vis.slice(0, t.cfg.maxItems);   // nur die nächsten n Verbindungen
+  if(!vis.length){ showMessage(t, t.cfg.emptyMsg); return; }
+
+  const sig = vis.map(d => [d.line, d.when.getTime(), d.delay, d.cancelled, d.platform || '', d.dest || ''].join('|')).join(';');
+  if(sig === t.sig && t.halfW > 0){
+    // nur Countdown-Texte aktualisieren – Layout und Position bleiben unverändert
+    t.track.querySelectorAll('.cd[data-i]').forEach(el => {
+      const d = vis[+el.dataset.i]; if(d) el.textContent = cdText(d, now);
+    });
+    return;
+  }
+  const items = vis.map((d, i) => {
+    const delay = (Number.isFinite(d.delay) && d.delay >= 1) ? `<span class="delay">+${d.delay}</span>` : '';
+    const plat = d.platform ? `<span class="plat">Gl.${esc(d.platform)}</span>` : '';
+    const cd = `<span class="cd" data-i="${i}">${cdText(d, now)}</span>`;
+    const cdBlock = d.dest ? `<span class="stack">${cd}<span class="dest">→ ${esc(d.dest)}</span></span>` : cd;
+    return `<span class="dep${d.cancelled ? ' cancelled' : ''}"><span class="line">${esc(d.line)}</span>` +
+           (t.cfg.stackTime
+             ? `<span class="stack tm"><span class="time">${hhmm(d.when)}</span>${cdBlock}</span>`
+             : `<span class="time">${hhmm(d.when)}</span>${cdBlock}`) + `${delay}${plat}</span>`;
+  }).join('');
+  const html = items + '<span class="sep"><b>NÄCHSTE ▶</b></span>';   // Trenner = Beginn der Liste
+
+  t.track.classList.remove('msg');
+  t.track.style.transform = 'none';
+  t.track.innerHTML = html;
+  const unitW = Math.max(1, t.track.getBoundingClientRect().width);
+  const copies = Math.max(1, Math.ceil(t.view.clientWidth / unitW));
+  const half = html.repeat(copies);
+  t.track.innerHTML = half + half;               // zwei identische Hälften = nahtlose Schleife
+  t.halfW = t.track.getBoundingClientRect().width / 2;
+  t.offset = t.offset % t.halfW;                 // Position bleibt beim Neuaufbau erhalten
+  t.sig = sig;
+}
+
+let lastTs = 0;
+function frame(ts){
+  if(lastTs){
+    const dt = Math.min(0.1, (ts - lastTs) / 1000);
+    for(const t of tickers){
+      if(t.halfW > 0){
+        if(!t.hold) t.offset = (t.offset + dt * SPEED * (t.cfg.speed || 1)) % t.halfW;
+        t.track.style.transform = `translate3d(${-t.offset}px,0,0)`;
+      }
+    }
+  }
+  lastTs = ts;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+async function refresh(t, force){
+  if(!force && Date.now() - t.lastFetch < 60000) return;
+  t.lastFetch = Date.now();
+  try{
+    t.items = await t.cfg.load();
+    t.upd.textContent = 'Stand ' + hhmm(new Date());
+    renderTicker(t);
+  }catch(err){
+    t.lastFetch = Date.now() - 45000;           // nach ca. 15 s erneut versuchen
+    console.warn(t.cfg.id + ': Abfahrten nicht ladbar:', err);
+    if(t.items.length) renderTicker(t);         // zuletzt bekannte Daten weiter anzeigen
+    else showMessage(t, 'Live-Daten momentan nicht abrufbar (' + String(err.message || err) + ').');
+  }
+}
+
+/* =====================================================================
+   Busse – Transitous (MOTIS-API, kostenlos, ohne Schlüssel; DELFI/HVV)
+   ===================================================================== */
+const BUS_API = 'https://api.transitous.org/api';
+const BUS_VERSIONS = ['v5', 'v6'];
+let busVersion = BUS_VERSIONS[0];
+
+async function busGet(path, params){
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 15000);
+  try{
+    const res = await fetch(`${BUS_API}/${path}?${new URLSearchParams(params)}`, {cache:'no-store', signal: ctl.signal});
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }catch(e){
+    if(e.name === 'AbortError') throw new Error('Zeitüberschreitung');
+    if(e instanceof TypeError) throw new Error('Netzwerk/CORS: ' + e.message);
+    throw e;
+  }finally{ clearTimeout(to); }
+}
+async function busApi(endpoint, params){
+  let lastErr;
+  for(const v of [busVersion, ...BUS_VERSIONS.filter(x => x !== busVersion)]){
+    try{ const r = await busGet(`${v}/${endpoint}`, params); busVersion = v; return r; }
+    catch(e){ lastErr = e; if(!/HTTP 404/.test(e.message)) throw e; }
+  }
+  throw lastErr;
+}
+function busLoader(c){
+  // c: {name, queries, nameRe, box:[latMin,latMax,lonMin,lonMax], direction, cacheKey}
+  let ids = [];
+  async function resolve(){
+    try{
+      const cached = JSON.parse(localStorage.getItem(c.cacheKey) || 'null');
+      if(Array.isArray(cached) && cached.length){ ids = cached; return; }
+    }catch(e){}
+    for(const q of c.queries){
+      const list = await busGet('v1/geocode', {text: q, type: 'STOP', language: 'de'});
+      ids = (Array.isArray(list) ? list : [])
+        .filter(m => c.nameRe.test(m.name || '') && m.id &&
+                     m.lat > c.box[0] && m.lat < c.box[1] && m.lon > c.box[2] && m.lon < c.box[3])
+        .map(m => m.id);
+      if(ids.length) break;
+    }
+    if(!ids.length) throw new Error('Haltestelle ' + c.name + ' nicht gefunden');
+    try{ localStorage.setItem(c.cacheKey, JSON.stringify(ids)); }catch(e){}
+  }
+  function extract(rows){
+    const out = new Map();
+    for(const d of rows){
+      if(!d || typeof d !== 'object') continue;
+      if(d.mode && !(c.mode || /BUS/i).test(d.mode)) continue;
+      if(!c.direction.test(String(d.headsign || d.tripTo?.name || ''))) continue;
+      const pl = d.place || {};
+      const planned = pl.scheduledDeparture ? new Date(pl.scheduledDeparture) : null;
+      const actual  = pl.departure ? new Date(pl.departure) : null;
+      const when = actual || planned;
+      if(!when || Number.isNaN(when.getTime())) continue;
+      const delay = (planned && actual && !Number.isNaN(planned.getTime())) ? Math.round((actual - planned) / 60000) : null;
+      let line = String(d.routeShortName || d.displayName || '').replace(/^\S*(bus|stadtbahn|tram)\s+/i, '').trim() || '?';
+      if(c.linePrefix && /^\d+$/.test(line)) line = c.linePrefix + line;
+      out.set(d.tripId || (line + '|' + when.getTime()),
+              {when, line, delay, cancelled: d.cancelled === true || d.tripCancelled === true,
+               dest: c.showDest ? String(d.headsign || d.tripTo?.name || '').replace(/^Hannover[ ,]*/i,'').slice(0, 22) : ''});
+    }
+    return [...out.values()].sort((a, b) => a.when - b.when);
+  }
+  return async () => {
+    if(!ids.length) await resolve();
+    try{
+      const res = await Promise.all(ids.map(async id => {
+        const data = await busApi('stoptimes', {stopId: id, n: String(c.n || 40), language: 'de'});
+        return Array.isArray(data) ? data : (data.stopTimes || []);
+      }));
+      return extract(res.flat());
+    }catch(e){
+      if(/HTTP 4\d\d/.test(e.message)){ try{ localStorage.removeItem(c.cacheKey); }catch(_){} ids = []; }
+      throw e;
+    }
+  };
+}
+
+/* =====================================================================
+   Züge – DBF JSON API v3 (dbf.finalrewind.org)
+   ===================================================================== */
+function dbfValue(v){
+  if(v === null || v === undefined) return '';
+  if(typeof v === 'string' || typeof v === 'number') return String(v).trim();
+  if(Array.isArray(v)) return v.map(dbfValue).filter(Boolean).join(' ');
+  if(typeof v === 'object'){
+    for(const k of ['name','locationName','stationName','label','text','value','displayName','product']){
+      if(v[k] !== undefined){ const s = dbfValue(v[k]); if(s) return s; }
+    }
+  }
+  return '';
+}
+function dbfClock(value, delayMin = 0){
+  if(value === null || value === undefined || value === '') return null;
+  if(typeof value === 'number' || /^\d{10,13}$/.test(String(value))){
+    const n = Number(value), d = new Date(n < 1e12 ? n * 1000 : n);
+    return Number.isNaN(d.getTime()) ? null : new Date(d.getTime() + delayMin * 60000);
+  }
+  const s = String(value).trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);        // DBF liefert lokale HH:mm-Zeit
+  if(m){
+    const d = new Date(); d.setHours(+m[1], +m[2], +(m[3] || 0), 0);
+    if(d.getTime() < Date.now() - 12 * 3600 * 1000) d.setDate(d.getDate() + 1);
+    return new Date(d.getTime() + delayMin * 60000);
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : new Date(d.getTime() + delayMin * 60000);
+}
+// Liniennamen sauber: "RB 81" -> "RB81", doppeltes Präfix ("RBRB81") wird entfernt
+function dbfLine(item){
+  let l = dbfValue(item.train ?? item.line ?? item.name).replace(/\s+/g, '');
+  l = l.replace(/^([A-Za-z]{1,4})\1(?=\d)/i, '$1');
+  if(/^[A-Za-z]+$/.test(l) && /^\d+$/.test(dbfValue(item.line))) l += dbfValue(item.line);
+  return l;
+}
+function trainLoader(c){
+  // c: {url, accept(item,line) -> boolean}
+  return async () => {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 20000);
+    let data;
+    try{
+      const res = await fetch(c.url, {cache:'no-store', signal: ctl.signal});
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      data = await res.json();
+    }catch(e){
+      if(e.name === 'AbortError') throw new Error('Zeitüberschreitung');
+      if(e instanceof TypeError) throw new Error('Netzwerk/CORS');
+      throw e;
+    }finally{ clearTimeout(to); }
+    const rows = Array.isArray(data?.departures) ? data.departures : (Array.isArray(data) ? data : null);
+    if(!rows) throw new Error('keine Abfahrtsdaten');
+    const out = [];
+    for(const item of rows){
+      if(!item || typeof item !== 'object') continue;
+      const line = dbfLine(item);
+      if(!line || !c.accept(item, line)) continue;
+      let delay = null;
+      const raw = item.delayDeparture ?? item.delay ?? item.departureDelay;
+      if(raw !== null && raw !== undefined && raw !== ''){
+        const n = Number(String(raw).replace(/[^\d-]/g, '')); if(Number.isFinite(n)) delay = n;
+      }
+      const planned = dbfClock(item.scheduledDeparture ?? item.plannedDeparture ?? item.scheduledWhen, 0);
+      const actualRaw = item.realDeparture ?? item.actualDeparture ?? item.forecastDeparture;
+      const actual = actualRaw ? dbfClock(actualRaw, 0) : null;
+      const when = actual || (planned ? new Date(planned.getTime() + (delay || 0) * 60000) : null);
+      if(!when) continue;
+      out.push({
+        when, line, delay,
+        platform: dbfValue(item.platform ?? item.forecastPlatform ?? item.scheduledPlatform ?? item.track),
+        cancelled: item.isCancelled === true || item.isCancelled === 1 || item.cancelled === true || item.canceled === true
+      });
+    }
+    const uniq = new Map();                      // gleiche Zeile nicht doppelt
+    for(const d of out){
+      const k = d.line + '|' + Math.round(d.when.getTime() / 60000);
+      if(!uniq.has(k) || (d.cancelled && !uniq.get(k).cancelled)) uniq.set(k, d);
+    }
+    return [...uniq.values()].sort((a, b) => a.when - b.when);
+  };
+}
+const reRahlstedt = /rahlstedt/i;
+const reHbf = /hbf|haupt\s?bahnhof/i;
+const viaOrDest = item => [item.destination, item.direction, item.route, item.routePost, item.route_post, item.via];
+
+/* =====================================================================
+   Die vier Ticker
+   ===================================================================== */
+// 1) U-Bahn Linie 3/7 ab Wettbergen -> Hannover Hbf
+makeTicker({
+  id: 't-wett', windowMin: 60, maxItems: 3, stackTime: true, speed: 1.5,
+  emptyMsg: 'Keine U-Bahn ab Wettbergen Richtung Hbf in den nächsten 60 Minuten.',
+  load: busLoader({
+    name: 'Wettbergen', cacheKey: 'busIds:wettbergen-ubahn',
+    queries: ['Wettbergen Hannover', 'Hannover Wettbergen', 'Wettbergen'], nameRe: /wettbergen/i,
+    box: [52.26, 52.34, 9.62, 9.74],
+    mode: /SUBWAY|TRAM|METRO/i, linePrefix: 'U',
+    direction: /./                                // Endhaltestelle: alles fährt Richtung Innenstadt/Hbf
+  })
+});
+// 2) Gegenrichtung: U-Bahn Linie 3/7 ab Hannover Hbf -> Wettbergen
+makeTicker({
+  id: 't-hbf-u', windowMin: 60, maxItems: 3, stackTime: true, speed: 1.1,
+  emptyMsg: 'Keine U-Bahn ab Hannover Hbf Richtung Wettbergen in den nächsten 60 Minuten.',
+  load: busLoader({
+    name: 'Hannover Hauptbahnhof', cacheKey: 'busIds:hannover-hbf-ubahn', n: 150,
+    queries: ['Hannover Hauptbahnhof', 'Hannover Hbf'], nameRe: /haupt\s?bahnhof|hbf/i,
+    box: [52.36, 52.39, 9.72, 9.77],
+    mode: /SUBWAY|TRAM|METRO/i, linePrefix: 'U',
+    direction: /wettbergen/i
+  })
+});
+// 3) neu: Kopie von Ticker 2, aber ab Hannover Kröpcke -> Wettbergen (ca. 10 % schneller als Ticker 2)
+makeTicker({
+  id: 't-kroepcke-neu', windowMin: 60, maxItems: 3, stackTime: true, speed: 1.375,
+  emptyMsg: 'Keine U-Bahn ab Hannover Kröpcke Richtung Wettbergen in den nächsten 60 Minuten.',
+  load: busLoader({
+    name: 'Hannover Kröpcke', cacheKey: 'busIds:hannover-kroepcke-ubahn', n: 150,
+    queries: ['Hannover Kröpcke', 'Kröpcke Hannover', 'Hannover Kröpke'], nameRe: /kr(ö|oe)p(c)?ke/i,
+    box: [52.36, 52.39, 9.72, 9.76],
+    mode: /SUBWAY|TRAM|METRO/i, linePrefix: 'U',
+    direction: /wettbergen/i
+  })
+});
+// 4) alle Buslinien ab Wettbergen (mit Fahrtziel, 60 % schneller als Basis)
+makeTicker({
+  id: 't-bus-wett', windowMin: 60, speed: 1.8,
+  emptyMsg: 'Keine Busabfahrt ab Wettbergen in den nächsten 60 Minuten.',
+  load: busLoader({
+    name: 'Wettbergen', cacheKey: 'busIds:wettbergen-bus',
+    queries: ['Wettbergen Hannover', 'Hannover Wettbergen', 'Wettbergen'], nameRe: /wettbergen/i,
+    box: [52.26, 52.34, 9.62, 9.74],
+    mode: /BUS/i, showDest: true, n: 60,
+    direction: /./
+  })
+});
+
+tickers.forEach((t, i) => setTimeout(() => refresh(t, true), i * 400));   // leicht versetzt starten
+setInterval(() => tickers.forEach(t => refresh(t)), 60000);
+setInterval(() => tickers.forEach(renderTicker), 15000);
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => tickers.forEach(t => { t.sig = ''; renderTicker(t); }), 200); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden) tickers.forEach(t => refresh(t)); });
+</script>
+</body>
+</html>
